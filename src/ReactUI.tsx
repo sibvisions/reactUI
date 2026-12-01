@@ -33,6 +33,7 @@ import ErrorDialog from './application-frame/error-dialog/ErrorDialog';
 import UIToast from './main/components/toast/UIToast';
 import ErrorBar from './application-frame/error-bar/ErrorBar';
 import UploadDialog from './application-frame/upload-dialog/UploadDialog';
+import UploadProgressDialog from './application-frame/upload-dialog/UploadProgressDialog';
 
 /** This component is displayed when the application would crash based on a runtime error */
 const ErrorFallback: FC<FallbackProps> = ({ error, resetErrorBoundary }) => {
@@ -190,6 +191,7 @@ const ReactUI: FC<ICustomContent> = (props) => {
                 </Helmet>
                 <ErrorDialog />
                 <UploadDialog />
+                <UploadProgressDialog />
                 <UIToast />
                 {messages}
                 <ErrorBar />

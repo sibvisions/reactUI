@@ -56,6 +56,15 @@ export enum RequestQueueMode {
     IMMEDIATE = "immediate"
 }
 
+/** State payload emitted during an active file upload */
+export interface UploadProgressState {
+    active: boolean;
+    fileId: string;
+    fileName: string;
+    percent: number;
+    abort: () => void;
+}
+
 /** Contains functions to handle responses and sendRequest which are used by both transfer modes */
 export default abstract class BaseServer {
     /** Contentstore instance */
@@ -248,6 +257,115 @@ export default abstract class BaseServer {
     abstract endpointMap:Map<string, string>;
 
     /**
+     * Sends a file upload using XMLHttpRequest so upload progress (%) and abort are supported,
+     * while keeping response parsing, error handling and responseHandler compatible with sendRequest.
+     */
+    private sendUploadRequest(
+        url: string,
+        request: any,
+        endpoint: string,
+        handleResponse: boolean
+    ): { promise: Promise<any>; abort: () => void } {
+        const xhr = new XMLHttpRequest();
+        const formData: FormData | undefined = request?.formData;
+        const fileObj = formData?.get("data") as File | null;
+        const fileName = fileObj?.name ?? "";
+        const fileId = String(formData?.get("fileId") ?? "");
+
+        const abortUpload = () => {
+            xhr.abort();
+        };
+
+        const emitProgress = (active: boolean, percent: number) => {
+            (this.subManager as any).emitUploadProgress?.({
+                active,
+                fileId,
+                fileName,
+                percent,
+                abort: abortUpload,
+            } as UploadProgressState);
+        };
+
+        const promise = new Promise<any>((resolve, reject) => {
+            if (!formData) {
+                reject("Missing FormData for upload");
+                return;
+            }
+
+            emitProgress(true, 0);
+
+            xhr.upload.onprogress = (event) => {
+                if (event.lengthComputable && event.total > 0) {
+                    const percent = Math.min(100, Math.max(0, Math.round((event.loaded / event.total) * 100)));
+                    emitProgress(true, percent);
+                }
+            };
+
+            xhr.onload = () => {
+                emitProgress(false, 0);
+
+                const contentType = xhr.getResponseHeader("content-type") || "";
+                const isJson = contentType.includes("application/json");
+                const isOctetStream = contentType.includes("application/octet-stream");
+
+                try {
+                    let parsed: any;
+                    if (isJson) {
+                        const text = typeof xhr.response === "string"
+                            ? xhr.response
+                            : new TextDecoder("utf-8").decode(xhr.response);
+                        parsed = JSON.parse(text);
+                    } else if (isOctetStream) {
+                        this.compress = true;
+                        const uint8 = new Uint8Array(xhr.response);
+                        const decompressed = ungzip(uint8, { toText: true });
+                        parsed = JSON.parse(decompressed);
+                    } else {
+                        reject("no valid json");
+                        return;
+                    }
+
+                    if (xhr.status >= 400 || (parsed && parsed.code >= 400 && parsed.code <= 599)) {
+                        const code = parsed?.code ?? xhr.status;
+                        const reason = parsed?.reasonPhrase ?? xhr.statusText ?? "";
+                        const desc = parsed?.description ?? "";
+                        reject(`${code} ${reason}. ${desc}`.trim());
+                        return;
+                    }
+
+                    resolve(parsed);
+                } catch (err) {
+                    reject(err);
+                }
+            };
+
+            xhr.onerror = () => {
+                emitProgress(false, 0);
+                reject(new Error("Upload network error"));
+            };
+
+            xhr.onabort = () => {
+                emitProgress(false, 0);
+                reject({ aborted: true });
+            };
+
+            xhr.open("POST", url);
+            xhr.responseType = "arraybuffer";
+            xhr.withCredentials = true;
+            xhr.send(formData);
+        })
+            .then((results) => (handleResponse ? this.responseHandler.bind(this)(results, request) : results))
+            .then((results) => {
+                if (endpoint === REQUEST_KEYWORDS.LOGIN) {
+                    this.subManager.emitLoginActive(false);
+                }
+                return results;
+            });
+
+        return { promise, abort: abortUpload };
+    }
+
+    /**
      * Sends a request to the server and handles its response.
      * Handles requests in a queue system
      * @param request - the request to send
@@ -416,50 +534,72 @@ export default abstract class BaseServer {
                     return;
                 }
                 this.lastRequestTimeStamp = Date.now();
-                this.timeoutRequest(
-                    fetchWithNavData ? fetchWithNavData : fetch(this.BASE_URL + finalEndpoint, this.buildReqOpts(request, additionalHeaders)), 
-                    this.timeoutMs, 
-                    () => this.sendRequest(request, endpoint, waitForOpenRequests, RequestQueueMode.IMMEDIATE, handleResponse), finalEndpoint
-                )
-                    .then((response: any) => {
-                        const ctype = response.headers.get("content-type");
 
-                        if (ctype === "application/json") {
-                            return response.json();
-                        }
-                        else if (ctype === "application/octet-stream") {
-                            this.compress = true;
-                            return response.arrayBuffer().then((buffer: any) => {
-                                const uint8 = new Uint8Array(buffer);
-                                const decompressed = ungzip(uint8, { toText: true });
+                const isUpload = endpoint === REQUEST_KEYWORDS.UPLOAD || Boolean(request?.upload);
+                let activeAbort: (() => void) | undefined;
 
-                                return JSON.parse(decompressed);
-                            });
-                        }
-                        else {
-                            return Promise.reject("no valid json");
-                        }
-                    })
-                    .then(result => {
-                        if (result.code) {
-                            // If error reject
-                            if (400 <= result.code && result.code <= 599) {
-                                return Promise.reject(result.code + " " + result.reasonPhrase + ". " + result.description);
+                const executionPromise = isUpload
+                    ? (() => {
+                        const uploadCall = this.sendUploadRequest(
+                            this.BASE_URL + finalEndpoint,
+                            request,
+                            endpoint,
+                            handleResponse
+                        );
+                        activeAbort = uploadCall.abort;
+                        return uploadCall.promise;
+                    })()
+                    : this.timeoutRequest(
+                        fetchWithNavData ? fetchWithNavData : fetch(this.BASE_URL + finalEndpoint, this.buildReqOpts(request, additionalHeaders)), 
+                        this.timeoutMs, 
+                        () => this.sendRequest(request, endpoint, waitForOpenRequests, RequestQueueMode.IMMEDIATE, handleResponse), finalEndpoint
+                    )
+                        .then((response: any) => {
+                            const ctype = response.headers.get("content-type");
+
+                            if (ctype === "application/json") {
+                                return response.json();
                             }
-                        }
-                        return result;
-                    }, (err) => Promise.reject(err))
-                    .then((results) => handleResponse ? this.responseHandler.bind(this)(results, request) : results, (err) => Promise.reject(err))
-                    .then(results => {
-                        if (endpoint === REQUEST_KEYWORDS.LOGIN) {
-                            this.subManager.emitLoginActive(false);
-                        }
-                        return results;
-                    })
+                            else if (ctype === "application/octet-stream") {
+                                this.compress = true;
+                                return response.arrayBuffer().then((buffer: any) => {
+                                    const uint8 = new Uint8Array(buffer);
+                                    const decompressed = ungzip(uint8, { toText: true });
+
+                                    return JSON.parse(decompressed);
+                                });
+                            }
+                            else {
+                                return Promise.reject("no valid json");
+                            }
+                        })
+                        .then(result => {
+                            if (result.code) {
+                                // If error reject
+                                if (400 <= result.code && result.code <= 599) {
+                                    return Promise.reject(result.code + " " + result.reasonPhrase + ". " + result.description);
+                                }
+                            }
+                            return result;
+                        }, (err) => Promise.reject(err))
+                        .then((results) => handleResponse ? this.responseHandler.bind(this)(results, request) : results, (err) => Promise.reject(err))
+                        .then(results => {
+                            if (endpoint === REQUEST_KEYWORDS.LOGIN) {
+                                this.subManager.emitLoginActive(false);
+                            }
+                            return results;
+                        });
+
+                executionPromise
                     .then(results => {
                         resolve(results)
                     }, (err) => Promise.reject(err))
                     .catch(error => {
+                        if (error && typeof error === "object" && error.aborted) {
+                            reject(error);
+                            return;
+                        }
+
                         // Display various possible errors
                         if (typeof error === "string") {
                             const splitErr = error.split(".");
@@ -491,6 +631,7 @@ export default abstract class BaseServer {
                         reject(error);
                         console.error(error);
                     }).finally(() => {
+                        activeAbort = undefined;
                         if (this.uiRefreshInProgress) {
                             this.uiRefreshInProgress = false;
                         }

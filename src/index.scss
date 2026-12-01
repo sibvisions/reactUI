@@ -61,7 +61,8 @@
 @use './application-frame/error-dialog/ErrorDialog.scss';
 @use './main/components/custom-comp/AppComponents.scss';
 @use './main/components/layouts/Layouts.scss';
-@use './application-frame/upload-dialog/UploadPopup.scss';
+@use './application-frame/upload-dialog/UploadDialog.scss';
+@use './application-frame/upload-dialog/UploadProgressDialog.scss';
 @use './main/components/buttons/switch/UISwitch.scss';
 
 

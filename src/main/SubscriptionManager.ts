@@ -20,7 +20,7 @@ import ContentStoreFull from "./contentstore/ContentStoreFull";
 import { DeviceStatus } from "./response/event/DeviceStatusResponse";
 import { LoginModeType, MFAURLType } from "./response/login/LoginResponse";
 import Server from "./server/Server";
-import BaseServer from "./server/BaseServer";
+import BaseServer, { UploadProgressState } from "./server/BaseServer";
 import ServerFull from "./server/ServerFull";
 import ErrorResponse from "./response/error/ErrorResponse";
 import MessageResponse from "./response/ui/MessageResponse";
@@ -206,6 +206,9 @@ export class SubscriptionManager {
 
     /** A function to set the upload dialog visible and set the fileId, to send the correct file id to the server */
     uploadDialogSubscriber: (fileId: string, acceptValue?: string) => void = () => {};
+
+    /** progress for upload subscriber. */
+    uploadProgressSubscribers: Array<(state: UploadProgressState) => void> = [];
 
     /**
      * @constructor constructs submanager instance
@@ -955,6 +958,17 @@ export class SubscriptionManager {
      */
     unsubscribeFromUploadDialog() {
         this.uploadDialogSubscriber = () => {};
+    }
+
+    subscribeToUploadProgress(callback: (state: UploadProgressState) => void) {
+        this.uploadProgressSubscribers.push(callback);
+        return () => {
+            this.uploadProgressSubscribers = this.uploadProgressSubscribers.filter(cb => cb !== callback);
+        };
+    }
+
+    emitUploadProgress(state: UploadProgressState) {
+        this.uploadProgressSubscribers.forEach(cb => cb(state));
     }
 
     /**
