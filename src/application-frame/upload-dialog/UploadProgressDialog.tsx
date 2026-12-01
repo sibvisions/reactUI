@@ -50,7 +50,7 @@ const UploadProgressDialog: FC = () => {
     return (
         <Dialog
             className="upload-progress-popup"
-            header={translation.get("Upload")}
+            header={translation.get(progressState.title || "Upload")}
             visible={progressState.active}
             modal
             blockScroll

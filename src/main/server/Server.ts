@@ -534,6 +534,7 @@ class Server extends BaseServer {
      */
     upload(uploadData: UploadResponse, request:DispatchActionRequest) {
         let acceptValue = '';
+        let title = '';
         if (uploadData.url) {
             try {
                 const urlParams = new URL(uploadData.url).searchParams;
@@ -541,10 +542,12 @@ class Server extends BaseServer {
                 if (allowedValue) {
                     acceptValue = "." + allowedValue.replaceAll(' ', '').replaceAll('.', '').replaceAll('*', '').replaceAll(';', ',').replaceAll(',', ',.');
                 }
+                title = urlParams.get('title') ?? '';
             } catch (e) {
                 console.error("Fehler beim Parsen der URL", e);
             }
         }
+
         if (!request || !request.isUploadButton) {
             try {
                 const inputElem = document.createElement('input');
@@ -560,7 +563,7 @@ class Server extends BaseServer {
                     formData.set("fileId", uploadData.fileId)
                     // @ts-ignore
                     formData.set("data", e.target.files[0])
-                    this.sendRequest({ upload: true, formData: formData }, REQUEST_KEYWORDS.UPLOAD)
+                    this.sendRequest({ upload: true, formData: formData, title }, REQUEST_KEYWORDS.UPLOAD)
                 }
             }
             catch(e) {
@@ -580,7 +583,7 @@ class Server extends BaseServer {
                         inputElem.showPicker()
                     }
                     catch (e) {
-                        this.subManager.notifyUploadDialog(uploadData.fileId);
+                        this.subManager.notifyUploadDialog(uploadData.fileId, acceptValue, title);
                     }
                 }
             }

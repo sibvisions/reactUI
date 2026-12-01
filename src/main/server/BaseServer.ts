@@ -62,6 +62,7 @@ export interface UploadProgressState {
     fileId: string;
     fileName: string;
     percent: number;
+    title?: string;
     abort: () => void;
 }
 
@@ -276,12 +277,15 @@ export default abstract class BaseServer {
             xhr.abort();
         };
 
+        const title = request?.title || '';        
+
         const emitProgress = (active: boolean, percent: number) => {
             (this.subManager as any).emitUploadProgress?.({
                 active,
                 fileId,
                 fileName,
                 percent,
+                title,
                 abort: abortUpload,
             } as UploadProgressState);
         };

@@ -44,11 +44,15 @@ const UploadDialog:FC = () => {
     /** Reference for the file input element */
     const inputRef = useRef<HTMLInputElement>(null);
 
+    /** Title from upload arguments. */
+    const [title, setTitle] = useState<string>("");
+
     /** Subscribes to upload dialog visibility and fileId */
     useEffect(() => {
-        context.subscriptions.subscribeToUploadDialog((fileId: string, acceptValue?: string) => {
+        context.subscriptions.subscribeToUploadDialog((fileId: string, acceptValue?: string, uploadTitle?: string) => {
             setFileId(fileId);
             setAccept(acceptValue ?? "");
+            setTitle(uploadTitle ?? "");
             setVisible(true);
         })
     }, [context.subscriptions]);
@@ -56,7 +60,7 @@ const UploadDialog:FC = () => {
     return (
         <Dialog
             className="upload-popup"
-            header={translation.get("Upload")}
+            header={translation.get(title || "Upload")}
             baseZIndex={1010}
             visible={visible}
             onHide={() => { setVisible(false); setFileId(""); setAccept(""); }}>

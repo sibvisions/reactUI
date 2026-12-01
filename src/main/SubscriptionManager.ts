@@ -205,7 +205,7 @@ export class SubscriptionManager {
     menuButtonItemsSubscriber:Map<string, Function> = new Map<string, Function>();
 
     /** A function to set the upload dialog visible and set the fileId, to send the correct file id to the server */
-    uploadDialogSubscriber: (fileId: string, acceptValue?: string) => void = () => {};
+    uploadDialogSubscriber: (fileId: string, acceptValue?: string, title?: string) => void = () => {};
 
     /** progress for upload subscriber. */
     uploadProgressSubscribers: Array<(state: UploadProgressState) => void> = [];
@@ -1093,8 +1093,8 @@ export class SubscriptionManager {
      * Notifies the UploadDialog to be visible and the fileid to send to the server
      * @param fileId 
      */
-    notifyUploadDialog(fileId: string, acceptValue?: string) {
-        this.uploadDialogSubscriber(fileId, acceptValue);
+    notifyUploadDialog(fileId: string, acceptValue?: string, title?: string) {
+        this.uploadDialogSubscriber(fileId, acceptValue, title);
     }
 
     /**
